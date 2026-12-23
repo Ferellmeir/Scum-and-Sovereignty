@@ -3924,6 +3924,8 @@ export default function App() {
               : coopLobbyStatus
           }
           onlineAvailable={remoteCoop.isReady}
+          onlineServerAddress={remoteCoop.serverAddress}
+          onOnlineServerAddressChange={remoteCoop.setServerAddress}
           highestDifficulty={highestDifficulty}
           selectedDifficulty={selectedDifficulty}
           onSelectDifficulty={setSelectedDifficulty}

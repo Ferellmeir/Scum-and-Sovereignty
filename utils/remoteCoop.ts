@@ -12,6 +12,8 @@ export interface RemoteCoopTransport {
   hostId: string | null;
   players: RemotePlayer[];
   status: string;
+  serverAddress: string;
+  setServerAddress: (address: string) => void;
   createLobby: () => void;
   joinLobby: (lobbyId: string) => void;
   sendEvent: (event: unknown) => void;
@@ -27,10 +29,37 @@ export function useRemoteCoop(onEvent: (event: unknown) => void): RemoteCoopTran
   const [hostId, setHostId] = useState<string | null>(null);
   const [players, setPlayers] = useState<RemotePlayer[]>([]);
   const [status, setStatus] = useState('Create a lobby or enter a lobby code.');
+  const [serverAddress, setServerAddressState] = useState(() => {
+    try {
+      return localStorage.getItem('scum-sovereignty-coop-server') || window.location.origin;
+    } catch {
+      return window.location.origin;
+    }
+  });
 
   useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const socketUrl = `${protocol}//${window.location.host}/ws`;
+    let address = serverAddress.trim();
+    if (!/^wss?:\/\//i.test(address) && !/^https?:\/\//i.test(address)) {
+      address = `http://${address}`;
+    }
+    let socketUrl: string;
+    try {
+      const parsed = new URL(address);
+      const protocol = parsed.protocol === 'https:' || parsed.protocol === 'wss:' ? 'wss:' : 'ws:';
+      socketUrl = `${protocol}//${parsed.host}${parsed.pathname.replace(/\/$/, '') || ''}`;
+      if (!socketUrl.endsWith('/ws')) socketUrl = `${socketUrl.replace(/\/$/, '')}/ws`;
+    } catch {
+      setIsReady(false);
+      setStatus('Enter a valid server address.');
+      return;
+    }
+
+    setIsReady(false);
+    setLobbyId(null);
+    setPlayerId(null);
+    setHostId(null);
+    setPlayers([]);
+    setStatus(`Connecting to ${address}...`);
     const socket = new WebSocket(socketUrl);
     socketRef.current = socket;
 
@@ -43,7 +72,8 @@ export function useRemoteCoop(onEvent: (event: unknown) => void): RemoteCoopTran
       setStatus('Disconnected from multiplayer server.');
     };
     socket.onerror = () => {
-      setStatus('Could not connect to multiplayer server.');
+      setIsReady(false);
+      setStatus(`Could not connect to ${address}. Check the address and server status.`);
     };
     socket.onmessage = (message) => {
       let data: any;
@@ -67,11 +97,23 @@ export function useRemoteCoop(onEvent: (event: unknown) => void): RemoteCoopTran
       } else if (data.type === 'event') {
         onEventRef.current(data.event);
       } else if (data.type === 'error') {
-        setStatus(data.message);
+        setStatus(data.type === 'error' && data.message === 'Lobby not found'
+          ? `Lobby not found on ${address}. Both players must use the same server and the host server must stay running.`
+          : data.message);
       }
     };
 
     return () => socket.close();
+  }, [serverAddress]);
+
+  const setServerAddress = useCallback((address: string) => {
+    const normalized = address.trim();
+    setServerAddressState(normalized);
+    try {
+      localStorage.setItem('scum-sovereignty-coop-server', normalized);
+    } catch {
+      // The address remains active for this page session when storage is unavailable.
+    }
   }, []);
 
   const createLobby = useCallback(() => {
@@ -97,5 +139,17 @@ export function useRemoteCoop(onEvent: (event: unknown) => void): RemoteCoopTran
     socketRef.current.send(JSON.stringify({type: 'event', event}));
   }, []);
 
-  return {isReady, lobbyId, playerId, hostId, players, status, createLobby, joinLobby, sendEvent};
+  return {
+    isReady,
+    lobbyId,
+    playerId,
+    hostId,
+    players,
+    status,
+    serverAddress,
+    setServerAddress,
+    createLobby,
+    joinLobby,
+    sendEvent,
+  };
 }

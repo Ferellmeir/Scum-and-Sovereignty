@@ -222,6 +222,8 @@ export interface TitleScreenProps {
   onlineLobbyId: string | null;
   onlineStatus: string;
   onlineAvailable: boolean;
+  onlineServerAddress: string;
+  onOnlineServerAddressChange: (address: string) => void;
   onLoadCampaign: () => void;
   onClearSave: () => void;
   musicVolume: number;
@@ -259,6 +261,8 @@ export function TitleScreen({
   onlineLobbyId,
   onlineStatus,
   onlineAvailable,
+  onlineServerAddress,
+  onOnlineServerAddressChange,
   onLoadCampaign,
   onClearSave,
   musicVolume,
@@ -877,6 +881,17 @@ export function TitleScreen({
                 </div>
               )}
             </div>
+            <label className="w-full max-w-md flex flex-col gap-1 text-left text-xs text-slate-300">
+              Multiplayer server address
+              <input
+                type="url"
+                value={onlineServerAddress}
+                onChange={(event) => onOnlineServerAddressChange(event.target.value)}
+                placeholder="https://your-public-server.example"
+                aria-label="Multiplayer server address"
+                className="min-h-[40px] w-full px-3 rounded border border-slate-500 bg-[#10141b]/95 text-slate-100 placeholder:text-slate-500"
+              />
+            </label>
             <button
               type="button"
               disabled={!onlineAvailable}

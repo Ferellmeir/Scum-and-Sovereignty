@@ -18,12 +18,16 @@ function stop() {
   }
 }
 
-for (const child of children) {
-  child.on('exit', (code) => {
-    stop();
-    process.exitCode = code || 0;
-  });
-}
+children[0].on('exit', (code) => {
+  if (code !== 0) {
+    console.warn('Multiplayer server process did not start; an existing server may already be using the configured port.');
+  }
+});
+
+children[1].on('exit', (code) => {
+  stop();
+  process.exitCode = code || 0;
+});
 
 process.on('SIGINT', () => {
   stop();
