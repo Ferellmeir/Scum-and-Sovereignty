@@ -2879,9 +2879,9 @@ export default function App() {
           />
 
           {waitingForPeerTurn && (
-            <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/35 pointer-events-auto">
+            <div className="absolute bottom-2 right-2 z-40 pointer-events-none">
               <div
-                className="px-4 py-3 text-center"
+                className="px-3 py-2 text-center"
                 style={{
                   ...PIXEL_TEXT_STYLE,
                   ...gothicSlabStyle({
@@ -3723,7 +3723,7 @@ export default function App() {
                                     )}
                                     <PixelIcon
                                       kind={resolveActionIcon(btn.mode, isSpell)}
-                                      size={20}
+                                      size={17}
                                       color={
                                         selected
                                           ? GOTHIC_PALETTE.bone
@@ -3731,13 +3731,25 @@ export default function App() {
                                           ? GOTHIC_PALETTE.chainMid
                                           : GOTHIC_PALETTE.bone
                                       }
-                                      className="mb-[2px]"
+                                      className="mb-[1px]"
                                     />
+                                      <span
+                                        className="leading-none truncate w-[37px] lg:w-[45px] text-center"
+                                        title={btn.label}
+                                        style={{
+                                          ...PIXEL_TEXT_STYLE,
+                                          fontSize: '5px',
+                                          color: selected
+                                            ? GOTHIC_PALETTE.greenBright
+                                            : GOTHIC_PALETTE.bone,
+                                        }}>
+                                        {btn.label.toUpperCase()}
+                                      </span>
                                       <span
                                         className="leading-none truncate max-w-[38px] lg:max-w-[46px]"
                                         style={{
                                           ...PIXEL_TEXT_STYLE,
-                                          fontSize: '6px',
+                                          fontSize: '5px',
                                           color: selected
                                             ? GOTHIC_PALETTE.greenBright
                                             : GOTHIC_PALETTE.goldLight,

@@ -3296,7 +3296,11 @@ export function handleUnitDeath(
   if (killer) {
     killer.killsThisBattle += 1;
     if (victim.team === 'enemy') {
-      killer.personalKillXp += Math.round(getKillXpForTier(victim.tier) * 0.5);
+      const personalXp = Math.round(getKillXpForTier(victim.tier) * 0.5);
+      const creditedKiller = killer.kind === 'spectre' && killer.summoned && killer.ownerUnitId
+        ? state.units.find((unit) => unit.id === killer.ownerUnitId) ?? killer
+        : killer;
+      creditedKiller.personalKillXp += personalXp;
     }
     addLog(state, `${killer.name} slew ${victim.name}!`);
 
