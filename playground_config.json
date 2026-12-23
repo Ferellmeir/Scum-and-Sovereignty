@@ -1,0 +1,86 @@
+{
+  "schema": [
+    {
+      "name": "startingGuilders",
+      "type": "number",
+      "label": "Starting Guilders",
+      "default": 65,
+      "min": 40,
+      "max": 120,
+      "step": 5
+    },
+    {
+      "name": "baseActionPoints",
+      "type": "number",
+      "label": "Base Action Points",
+      "default": 5,
+      "min": 4,
+      "max": 8,
+      "step": 1
+    },
+    {
+      "name": "missionTurnLimit",
+      "type": "number",
+      "label": "Timed Mission Turns",
+      "default": 8,
+      "min": 5,
+      "max": 12,
+      "step": 1
+    },
+    {
+      "name": "baseMeleeHitChance",
+      "type": "number",
+      "label": "Base Melee Hit %",
+      "default": 60,
+      "min": 40,
+      "max": 80,
+      "step": 5
+    },
+    {
+      "name": "baseRangedHitChance",
+      "type": "number",
+      "label": "Base Ranged Hit %",
+      "default": 50,
+      "min": 35,
+      "max": 75,
+      "step": 5
+    },
+    {
+      "name": "baseSpellCastChance",
+      "type": "number",
+      "label": "Base Spell Cast %",
+      "default": 65,
+      "min": 45,
+      "max": 85,
+      "step": 5
+    },
+    {
+      "name": "defaultMusicVolume",
+      "type": "number",
+      "label": "Default Music Volume",
+      "default": 0.4,
+      "min": 0,
+      "max": 1,
+      "step": 0.1
+    },
+    {
+      "name": "defaultSfxVolume",
+      "type": "number",
+      "label": "Default SFX Volume",
+      "default": 0.6,
+      "min": 0,
+      "max": 1,
+      "step": 0.1
+    }
+  ],
+  "values": {
+    "startingGuilders": 65,
+    "baseActionPoints": 5,
+    "missionTurnLimit": 8,
+    "baseMeleeHitChance": 60,
+    "baseRangedHitChance": 50,
+    "baseSpellCastChance": 65,
+    "defaultMusicVolume": 0.4,
+    "defaultSfxVolume": 0.6
+  }
+}
