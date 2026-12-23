@@ -1,0 +1,101 @@
+import {useCallback, useEffect, useRef, useState} from 'react';
+
+export interface RemotePlayer {
+  id: string;
+  isHost: boolean;
+}
+
+export interface RemoteCoopTransport {
+  isReady: boolean;
+  lobbyId: string | null;
+  playerId: string | null;
+  hostId: string | null;
+  players: RemotePlayer[];
+  status: string;
+  createLobby: () => void;
+  joinLobby: (lobbyId: string) => void;
+  sendEvent: (event: unknown) => void;
+}
+
+export function useRemoteCoop(onEvent: (event: unknown) => void): RemoteCoopTransport {
+  const socketRef = useRef<WebSocket | null>(null);
+  const onEventRef = useRef(onEvent);
+  onEventRef.current = onEvent;
+  const [isReady, setIsReady] = useState(false);
+  const [lobbyId, setLobbyId] = useState<string | null>(null);
+  const [playerId, setPlayerId] = useState<string | null>(null);
+  const [hostId, setHostId] = useState<string | null>(null);
+  const [players, setPlayers] = useState<RemotePlayer[]>([]);
+  const [status, setStatus] = useState('Create a lobby or enter a lobby code.');
+
+  useEffect(() => {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socketUrl = `${protocol}//${window.location.host}/ws`;
+    const socket = new WebSocket(socketUrl);
+    socketRef.current = socket;
+
+    socket.onopen = () => {
+      setIsReady(true);
+      setStatus('Connected. Create or join a lobby.');
+    };
+    socket.onclose = () => {
+      setIsReady(false);
+      setStatus('Disconnected from multiplayer server.');
+    };
+    socket.onerror = () => {
+      setStatus('Could not connect to multiplayer server.');
+    };
+    socket.onmessage = (message) => {
+      let data: any;
+      try {
+        data = JSON.parse(message.data);
+      } catch {
+        return;
+      }
+
+      if (data.type === 'room-created' || data.type === 'room-joined') {
+        setLobbyId(data.roomCode);
+        setPlayerId(data.playerId);
+        setHostId(data.players.find((player: RemotePlayer) => player.isHost)?.id ?? data.playerId);
+        setPlayers(data.players);
+        setStatus(data.type === 'room-created'
+          ? 'Lobby created. Share the code with your ally.'
+          : 'Connected. Choose your faction and starting force.');
+      } else if (data.type === 'presence') {
+        setPlayers(data.players);
+        setHostId(data.players.find((player: RemotePlayer) => player.isHost)?.id ?? null);
+      } else if (data.type === 'event') {
+        onEventRef.current(data.event);
+      } else if (data.type === 'error') {
+        setStatus(data.message);
+      }
+    };
+
+    return () => socket.close();
+  }, []);
+
+  const createLobby = useCallback(() => {
+    if (socketRef.current?.readyState !== WebSocket.OPEN) {
+      setStatus('Multiplayer server is not connected.');
+      return;
+    }
+    setStatus('Creating lobby...');
+    socketRef.current.send(JSON.stringify({type: 'create'}));
+  }, []);
+
+  const joinLobby = useCallback((roomCode: string) => {
+    if (socketRef.current?.readyState !== WebSocket.OPEN) {
+      setStatus('Multiplayer server is not connected.');
+      return;
+    }
+    setStatus('Joining lobby...');
+    socketRef.current.send(JSON.stringify({type: 'join', roomCode}));
+  }, []);
+
+  const sendEvent = useCallback((event: unknown) => {
+    if (socketRef.current?.readyState !== WebSocket.OPEN) return;
+    socketRef.current.send(JSON.stringify({type: 'event', event}));
+  }, []);
+
+  return {isReady, lobbyId, playerId, hostId, players, status, createLobby, joinLobby, sendEvent};
+}

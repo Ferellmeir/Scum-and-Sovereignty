@@ -5,15 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Scum &amp; Sovereignty</title>
     <script>
-      if (['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) {
-        window.__PLAYGROUND_PREVIEW__ = true;
-        const params = new URLSearchParams(window.location.search);
-        const localPlayerId = params.get('playerId');
-        if (localPlayerId) {
-          window.__PLAYER_ID__ = localPlayerId;
-          window.__PLAYERS_COUNT__ = Number(params.get('players') || '2');
-        }
-      }
+      window.__DIRECT_MULTIPLAYER__ = true;
     </script>
   </head>
   <body>

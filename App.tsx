@@ -163,12 +163,7 @@ import {
   useIsMobile,
   usePageVisibility,
 } from './utils/helper';
-import {
-  usePlayground,
-  usePlaygroundGameLifecycle,
-  usePlaygroundResume,
-  useRpc,
-} from './utils/usePlayground';
+import {useRemoteCoop} from './utils/remoteCoop';
 
 interface CustomWindow extends Window {
   canHandleBackKey?: boolean;
@@ -224,15 +219,7 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stepperRef = useRef<ReturnType<typeof createFixedStepper>>();
 
-  // --- PLAYGROUND SDK INTEGRATION ---
-  const {
-    sdk,
-    isReady,
-    onGameEventRef,
-    onPresenceEventRef,
-    onLobbyStatusRef,
-  } = usePlayground();
-  const [exitChat] = useRpc<Record<string, unknown>, void>('ExitChat');
+  // Multiplayer transport is provided by the direct WebSocket server.
 
   // --- ASSETS ---
   const {assets, isReady: assetsReady} = useAssets(ASSETS_MANIFEST);
@@ -257,20 +244,11 @@ export default function App() {
     gameAudio.setVolume(getConfig('defaultSfxVolume'));
   }, []);
 
-  // Ref indirection so Playground save/resume never hits TS2448 before initGame is declared
   const initGameRef = useRef<() => void>(() => {});
-
-  // Do not remove: Playground save/resume
-  const {initialLevel, initialScore, persistenceEnabled, autoStartPending} =
-    usePlaygroundResume({
-      isReady,
-      assetsReady,
-      onAutoStart: () => {
-        if (gameStateRef.current.status === 'START') {
-          initGameRef.current();
-        }
-      },
-    });
+  const initialLevel = 1;
+  const initialScore = 0;
+  const persistenceEnabled = true;
+  const autoStartPending = false;
 
   const startLevel = Math.min(initialLevel, TOTAL_CAMPAIGN_MISSIONS);
   const startScore = initialScore;
@@ -288,9 +266,7 @@ export default function App() {
   const gameStateRef = useRef(gameState);
   gameStateRef.current = gameState;
 
-  const [coopPlayerId, setCoopPlayerId] = useState(() =>
-    (window as CustomWindow).__PLAYER_ID__ ?? 'player-1',
-  );
+  const [coopPlayerId, setCoopPlayerId] = useState('player-1');
   const [coopHostId, setCoopHostId] = useState<string | null>('player-1');
   const [coopLobbyId, setCoopLobbyId] = useState<string | null>(null);
   const [coopLobbyStatus, setCoopLobbyStatus] = useState('Create a lobby or enter a lobby code.');
@@ -368,10 +344,13 @@ export default function App() {
     setBattleUiTick((t) => t + 1);
     publishCoopBattleRef.current();
   }, []);
+  const onRemoteEventRef = useRef<(event: unknown) => void>(() => {});
+  const remoteCoop = useRemoteCoop((event) => onRemoteEventRef.current(event));
+
   const sendCoopMessage = useCallback(
     (type: CooperativeEvent['type'], payload: unknown) => {
       if (!isCoopActive) return;
-      sdk.sendGameEvent({
+      remoteCoop.sendEvent({
         game: 'scum-sovereignty-coop',
         version: 1,
         sender: coopPlayerId,
@@ -379,73 +358,21 @@ export default function App() {
         payload,
       } satisfies CooperativeEvent);
     },
-    [coopPlayerId, isCoopActive, sdk],
+    [coopPlayerId, isCoopActive, remoteCoop.sendEvent],
   );
-  const createOnlineLobby = useCallback(() => {
-    setCoopLobbyStatus('Creating online lobby...');
-    sdk.createLobby((lobby: any) => {
-      const lobbyId = lobby?.lobbyId ?? lobby?.id;
-      if (typeof lobbyId !== 'string' || !lobbyId) {
-        setCoopLobbyStatus('The platform did not return a lobby code.');
-        return;
-      }
-      const players = Array.isArray(lobby?.players) ? lobby.players : [];
-      const currentPlayer = players.find((player: any) => player?.isCurrentPlayer);
-      const hostPlayer = players.find((player: any) => player?.isHost);
-      const localPlayerId = currentPlayer?.playerId ?? currentPlayer?.id ?? coopPlayerId;
-      const hostPlayerId = hostPlayer?.playerId ?? hostPlayer?.id ?? localPlayerId;
-      setCoopPlayerId(localPlayerId);
-      setCoopHostId(hostPlayerId);
-      setCoopPlayers((current) =>
-        Array.from(
-          new Set([
-            ...current,
-            ...players
-              .map((player: any) => player?.playerId ?? player?.id)
-              .filter((playerId: unknown): playerId is string => typeof playerId === 'string'),
-            localPlayerId,
-          ]),
-        ).slice(0, 2),
-      );
-      setCoopLobbyId(lobbyId);
-      setCoopLobbyStatus('Lobby created. Share the code with your ally.');
-      sdk.updatePlayerPresence(lobbyId, 'JOIN');
-    });
-  }, [coopPlayerId, sdk]);
+  const createOnlineLobby = useCallback(() => remoteCoop.createLobby(), [remoteCoop.createLobby]);
   const joinOnlineLobby = useCallback(
-    (lobbyId: string) => {
-      setCoopLobbyStatus('Joining online lobby...');
-      sdk.getLobby(
-        (lobby: any) => {
-          const resolvedLobbyId = lobby?.lobbyId ?? lobbyId;
-          if (lobby?.status === 'ERROR' || lobby?.error) {
-            setCoopLobbyStatus('Could not find that lobby. Check the code and try again.');
-            return;
-          }
-          const players = Array.isArray(lobby?.players) ? lobby.players : [];
-          const hostPlayer = players.find((player: any) => player?.isHost);
-          const hostPlayerId = hostPlayer?.playerId ?? hostPlayer?.id;
-          if (typeof hostPlayerId === 'string') setCoopHostId(hostPlayerId);
-          setCoopPlayers((current) =>
-            Array.from(
-              new Set([
-                ...current,
-                ...players
-                  .map((player: any) => player?.playerId ?? player?.id)
-                  .filter((playerId: unknown): playerId is string => typeof playerId === 'string'),
-                coopPlayerId,
-              ]),
-            ).slice(0, 2),
-          );
-          setCoopLobbyId(resolvedLobbyId);
-          setCoopLobbyStatus('Connected. Choose your faction and starting force.');
-          sdk.updatePlayerPresence(resolvedLobbyId, 'JOIN');
-        },
-        lobbyId,
-      );
-    },
-    [coopPlayerId, sdk],
+    (lobbyId: string) => remoteCoop.joinLobby(lobbyId),
+    [remoteCoop.joinLobby],
   );
+
+  useEffect(() => {
+    if (remoteCoop.lobbyId) setCoopLobbyId(remoteCoop.lobbyId);
+    if (remoteCoop.playerId) setCoopPlayerId(remoteCoop.playerId);
+    if (remoteCoop.hostId) setCoopHostId(remoteCoop.hostId);
+    setCoopPlayers(remoteCoop.players.map((player) => player.id));
+    setCoopLobbyStatus(remoteCoop.status);
+  }, [remoteCoop.hostId, remoteCoop.lobbyId, remoteCoop.playerId, remoteCoop.players, remoteCoop.status]);
   publishCoopBattleRef.current = () => {
     if (!isCoopActive || !battleRef.current) return;
     if (coopPublishTimerRef.current !== null) {
@@ -628,7 +555,6 @@ export default function App() {
             level: Math.min(saved.missionIndex, TOTAL_CAMPAIGN_MISSIONS),
             score: saved.score,
           }));
-          if (sdk) sdk.startGame(coopLobbyId ?? undefined);
           return;
         }
       }
@@ -654,12 +580,8 @@ export default function App() {
         score,
       }));
 
-      if (sdk) {
-        sdk.startGame(coopLobbyId ?? undefined);
-      }
     },
     [
-      sdk,
       selectedDifficulty,
       highestDifficulty,
       selectedFaction,
@@ -682,9 +604,6 @@ export default function App() {
     setSavedCampaignSnapshot(null);
     startRun(1, 0, false);
   }, [startRun]);
-
-  // --- PLAYGROUND SDK SCORE & LIFECYCLE REPORTING ---
-  usePlaygroundGameLifecycle(gameState, sdk);
 
   // Auto-start when ?autoplay is in the URL
   const hasAutoplayed = useRef(false);
@@ -717,9 +636,8 @@ export default function App() {
       }
       setCampaignScreen('BATTLE');
       setGameState((prev) => ({...prev, status: 'PLAYING', level: 1, score: 0}));
-      if (sdk) sdk.startGame();
     }
-  }, [assetsReady, highestDifficulty, sdk]);
+  }, [assetsReady, highestDifficulty]);
 
   // --- CAMPAIGN HANDLERS ---
 
@@ -1013,30 +931,7 @@ export default function App() {
   );
 
   useEffect(() => {
-    onLobbyStatusRef.current = (rawStatus: any) => {
-      const lobbyId = rawStatus?.lobbyId ?? rawStatus?.lobby?.lobbyId;
-      const status = rawStatus?.status ?? rawStatus?.state;
-      if (typeof lobbyId === 'string') setCoopLobbyId(lobbyId);
-      if (typeof status === 'string') setCoopLobbyStatus(`Lobby status: ${status}`);
-    };
-
-    onPresenceEventRef.current = (rawPresence: any) => {
-      const presence = rawPresence?.player ? rawPresence : null;
-      const player = presence?.player;
-      const playerId = player?.playerId ?? player?.id;
-      if (typeof playerId !== 'string') return;
-
-      if (player.isCurrentPlayer) setCoopPlayerId(playerId);
-      if (player.isHost) setCoopHostId(playerId);
-      setCoopPlayers((current) => {
-        if (presence.action === 'LEAVE') {
-          return current.filter((id) => id !== playerId);
-        }
-        return current.includes(playerId) ? current : [...current, playerId].slice(0, 2);
-      });
-    };
-
-    onGameEventRef.current = (rawEvent: any) => {
+    onRemoteEventRef.current = (rawEvent: unknown) => {
       if (!isCooperativeEvent(rawEvent) || rawEvent.sender === coopPlayerId) return;
       const payload = rawEvent.payload as any;
 
@@ -1095,26 +990,17 @@ export default function App() {
         }
       }
     };
-
-    return () => {
-      onLobbyStatusRef.current = null;
-      onPresenceEventRef.current = null;
-      onGameEventRef.current = null;
-    };
   }, [
     coopHostId,
     coopPlayerId,
     handleBattleFinished,
     isCoopHost,
-    onGameEventRef,
-    onLobbyStatusRef,
-    onPresenceEventRef,
   ]);
 
   useEffect(() => {
     const lobbyId = new URLSearchParams(window.location.search).get('lobby');
-    if (isReady && lobbyId && !coopLobbyId) joinOnlineLobby(lobbyId);
-  }, [coopLobbyId, isReady, joinOnlineLobby]);
+    if (remoteCoop.isReady && lobbyId && !coopLobbyId) joinOnlineLobby(lobbyId);
+  }, [coopLobbyId, joinOnlineLobby, remoteCoop.isReady]);
 
   useEffect(() => {
     if (!isCoopActive || gameState.status !== 'PLAYING') return;
@@ -1448,7 +1334,6 @@ export default function App() {
     isHowToPlayOpen,
     retreatConfirmOpen,
     inspectModalTarget,
-    exitChat,
     bumpBattleUi,
     handleBattleFinished,
     handleConfirmDeployment,
@@ -4038,7 +3923,7 @@ export default function App() {
               ? 'Ally connected. Choose your own faction and force.'
               : coopLobbyStatus
           }
-          onlineAvailable={isReady}
+          onlineAvailable={remoteCoop.isReady}
           highestDifficulty={highestDifficulty}
           selectedDifficulty={selectedDifficulty}
           onSelectDifficulty={setSelectedDifficulty}
