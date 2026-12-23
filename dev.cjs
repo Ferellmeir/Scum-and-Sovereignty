@@ -6,7 +6,14 @@ const children = [
     cwd: __dirname,
     stdio: 'inherit',
   }),
-  spawn(process.execPath, [path.join(__dirname, 'node_modules', 'vite', 'bin', 'vite.js'), '--host', '127.0.0.1'], {
+  spawn(process.execPath, [
+    path.join(__dirname, 'node_modules', 'vite', 'bin', 'vite.js'),
+    '--host',
+    '0.0.0.0',
+    '--port',
+    '5173',
+    '--strictPort',
+  ], {
     cwd: __dirname,
     stdio: 'inherit',
   }),

@@ -295,6 +295,17 @@ export function TitleScreen({
   const [quitConfirmOpen, setQuitConfirmOpen] = useState(false);
 
   const hasSave = Boolean(savedCampaign && savedCampaign.roster.length > 0);
+  let isLoopbackServerAddress = false;
+  try {
+    const address = /^https?:\/\//i.test(onlineServerAddress)
+      ? onlineServerAddress
+      : `http://${onlineServerAddress}`;
+    const hostname = new URL(address).hostname;
+    isLoopbackServerAddress =
+      hostname === 'localhost' || hostname === '[::1]' || /^127\./.test(hostname);
+  } catch {
+    isLoopbackServerAddress = false;
+  }
 
   // Escape closes any open sub-modal or backs out of Faction Selection Mode
   useEffect(() => {
@@ -920,6 +931,11 @@ export function TitleScreen({
               {onlineServerInstanceId && (
                 <span className="text-[10px] text-slate-400">
                   Connected server instance: {onlineServerInstanceId}
+                </span>
+              )}
+              {isLoopbackServerAddress && (
+                <span className="text-[10px] text-amber-300">
+                  Loopback only: remote players need the host computer's LAN or public address.
                 </span>
               )}
             </label>
