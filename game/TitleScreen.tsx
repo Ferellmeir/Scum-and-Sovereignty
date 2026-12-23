@@ -1,6 +1,8 @@
 import {
   ArrowLeft,
   BookOpen,
+  Check,
+  Copy,
   LogOut,
   Maximize2,
   Minimize2,
@@ -223,6 +225,7 @@ export interface TitleScreenProps {
   onlineStatus: string;
   onlineAvailable: boolean;
   onlineServerAddress: string;
+  onlineServerInstanceId: string | null;
   onOnlineServerAddressChange: (address: string) => void;
   onLoadCampaign: () => void;
   onClearSave: () => void;
@@ -262,6 +265,7 @@ export function TitleScreen({
   onlineStatus,
   onlineAvailable,
   onlineServerAddress,
+  onlineServerInstanceId,
   onOnlineServerAddressChange,
   onLoadCampaign,
   onClearSave,
@@ -284,6 +288,7 @@ export function TitleScreen({
   const [mode, setMode] = useState<'main' | 'faction' | 'online'>('main');
   const [pickedFaction, setPickedFaction] = useState<FactionId | null>(null);
   const [lobbyCode, setLobbyCode] = useState('');
+  const [copiedLobbyCode, setCopiedLobbyCode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [diffPanelOpen, setDiffPanelOpen] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
@@ -876,8 +881,29 @@ export function TitleScreen({
             <div className="w-full text-center text-xs text-slate-200">
               {onlineStatus}
               {onlineLobbyId && (
-                <div className="mt-1 font-bold text-amber-300">
-                  LOBBY CODE: {onlineLobbyId}
+                <div className="mt-1 flex items-center justify-center gap-2">
+                  <span className="font-bold text-amber-300">
+                    LOBBY CODE: {onlineLobbyId}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(onlineLobbyId);
+                        setCopiedLobbyCode(true);
+                        gameAudio.playCrispClick();
+                        window.setTimeout(() => setCopiedLobbyCode(false), 1600);
+                      } catch {
+                        setCopiedLobbyCode(false);
+                        gameAudio.playErrorBuzz();
+                      }
+                    }}
+                    aria-label={copiedLobbyCode ? 'Lobby code copied' : 'Copy lobby code'}
+                    title={copiedLobbyCode ? 'Copied' : 'Copy lobby code'}
+                    className="min-h-[32px] px-2 inline-flex items-center gap-1 rounded border border-amber-400/50 bg-slate-900/80 text-amber-200 hover:bg-slate-800">
+                    {copiedLobbyCode ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{copiedLobbyCode ? 'COPIED' : 'COPY'}</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -891,6 +917,11 @@ export function TitleScreen({
                 aria-label="Multiplayer server address"
                 className="min-h-[40px] w-full px-3 rounded border border-slate-500 bg-[#10141b]/95 text-slate-100 placeholder:text-slate-500"
               />
+              {onlineServerInstanceId && (
+                <span className="text-[10px] text-slate-400">
+                  Connected server instance: {onlineServerInstanceId}
+                </span>
+              )}
             </label>
             <button
               type="button"

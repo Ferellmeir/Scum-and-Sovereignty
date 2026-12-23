@@ -3925,6 +3925,7 @@ export default function App() {
           }
           onlineAvailable={remoteCoop.isReady}
           onlineServerAddress={remoteCoop.serverAddress}
+          onlineServerInstanceId={remoteCoop.serverInstanceId}
           onOnlineServerAddressChange={remoteCoop.setServerAddress}
           highestDifficulty={highestDifficulty}
           selectedDifficulty={selectedDifficulty}

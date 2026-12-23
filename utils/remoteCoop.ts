@@ -12,6 +12,7 @@ export interface RemoteCoopTransport {
   hostId: string | null;
   players: RemotePlayer[];
   status: string;
+  serverInstanceId: string | null;
   serverAddress: string;
   setServerAddress: (address: string) => void;
   createLobby: () => void;
@@ -29,6 +30,7 @@ export function useRemoteCoop(onEvent: (event: unknown) => void): RemoteCoopTran
   const [hostId, setHostId] = useState<string | null>(null);
   const [players, setPlayers] = useState<RemotePlayer[]>([]);
   const [status, setStatus] = useState('Create a lobby or enter a lobby code.');
+  const [serverInstanceId, setServerInstanceId] = useState<string | null>(null);
   const [serverAddress, setServerAddressState] = useState(() => {
     try {
       return localStorage.getItem('scum-sovereignty-coop-server') || window.location.origin;
@@ -59,6 +61,7 @@ export function useRemoteCoop(onEvent: (event: unknown) => void): RemoteCoopTran
     setPlayerId(null);
     setHostId(null);
     setPlayers([]);
+    setServerInstanceId(null);
     setStatus(`Connecting to ${address}...`);
     const socket = new WebSocket(socketUrl);
     socketRef.current = socket;
@@ -84,6 +87,7 @@ export function useRemoteCoop(onEvent: (event: unknown) => void): RemoteCoopTran
       }
 
       if (data.type === 'room-created' || data.type === 'room-joined') {
+        setServerInstanceId(data.serverInstanceId ?? null);
         setLobbyId(data.roomCode);
         setPlayerId(data.playerId);
         setHostId(data.players.find((player: RemotePlayer) => player.isHost)?.id ?? data.playerId);
@@ -97,8 +101,9 @@ export function useRemoteCoop(onEvent: (event: unknown) => void): RemoteCoopTran
       } else if (data.type === 'event') {
         onEventRef.current(data.event);
       } else if (data.type === 'error') {
+        if (data.serverInstanceId) setServerInstanceId(data.serverInstanceId);
         setStatus(data.type === 'error' && data.message === 'Lobby not found'
-          ? `Lobby not found on ${address}. Both players must use the same server and the host server must stay running.`
+          ? `Lobby not found on ${address} (server ${data.serverInstanceId ?? 'unknown'}). The lobby may be on another server process or its host disconnected/restarted.`
           : data.message);
       }
     };
@@ -146,6 +151,7 @@ export function useRemoteCoop(onEvent: (event: unknown) => void): RemoteCoopTran
     hostId,
     players,
     status,
+    serverInstanceId,
     serverAddress,
     setServerAddress,
     createLobby,

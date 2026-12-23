@@ -7,8 +7,12 @@ const {WebSocketServer, WebSocket} = require('ws');
 const app = express();
 const distDir = path.join(__dirname, 'dist');
 const port = Number(process.env.PORT || 3001);
+const serverInstanceId = `${process.pid}-${Math.random().toString(36).slice(2, 7)}`;
 
 app.use(express.json());
+app.get('/health', (_req, res) => {
+  res.json({ok: true, serverInstanceId});
+});
 
 if (fs.existsSync(distDir)) {
   app.use(express.static(distDir));
@@ -90,7 +94,8 @@ wss.on('connection', (socket) => {
       room.players.set(playerId, {id: playerId, socket});
       rooms.set(roomCode, room);
       socket.remotePlayer = {roomCode, id: playerId};
-      send(socket, {type: 'room-created', roomCode, playerId, ...roomSnapshot(room)});
+      console.log(`[${serverInstanceId}] created lobby ${roomCode}`);
+      send(socket, {type: 'room-created', roomCode, playerId, serverInstanceId, ...roomSnapshot(room)});
       return;
     }
 
@@ -98,7 +103,8 @@ wss.on('connection', (socket) => {
       const roomCode = String(message.roomCode || '').toUpperCase();
       const room = rooms.get(roomCode);
       if (!room) {
-        send(socket, {type: 'error', message: 'Lobby not found'});
+        console.warn(`[${serverInstanceId}] lobby ${roomCode} not found`);
+        send(socket, {type: 'error', message: 'Lobby not found', serverInstanceId});
         return;
       }
       if (room.players.size >= 2) {
@@ -109,7 +115,8 @@ wss.on('connection', (socket) => {
       const playerId = makeId(10);
       room.players.set(playerId, {id: playerId, socket});
       socket.remotePlayer = {roomCode, id: playerId};
-      send(socket, {type: 'room-joined', roomCode, playerId, ...roomSnapshot(room)});
+      console.log(`[${serverInstanceId}] player joined lobby ${roomCode}`);
+      send(socket, {type: 'room-joined', roomCode, playerId, serverInstanceId, ...roomSnapshot(room)});
       broadcastRoom(room, {type: 'presence', ...roomSnapshot(room)}, socket);
       return;
     }
