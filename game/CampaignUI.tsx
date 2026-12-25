@@ -164,7 +164,7 @@ function getContractGuilderRangeText(
   const bonus = contract.isFinalBoss ? 8 : contract.isMiniBoss ? 4 : 0;
   const minAdj = applyDifficultyIncome(minG + bonus, difficulty);
   const maxAdj = applyDifficultyIncome(maxG + bonus, difficulty);
-  return `${minAdj}-${maxAdj}G`;
+  return `${minAdj}-${maxAdj} Guilders`;
 }
 
 // ============================================================================
@@ -244,13 +244,13 @@ export function RecruitmentScreen({
                   <div
                     className="text-[11px] leading-snug mt-0.5 max-w-xl"
                     style={{color: MENU_PALETTE.boneDim}}>
-                    Spend {startingBudget}G starting treasury. Pick Rank-1 skills inline for Core &amp; Monster hires.
+                    Spend {startingBudget} Guilders from your starting treasury. Pick Rank-1 skills inline for Core &amp; Monster hires.
                   </div>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <GothicPlaque label="GOLD" value={`${campaign.guilders}G`} tone="gold" />
+                <GothicPlaque label="GUILDERS" value={`${campaign.guilders} Guilders`} tone="gold" />
                 <GothicPlaque label="DIFF" value={campaign.difficulty} tone="blue" />
                 <GothicPlaque
                   label="SQUAD"
@@ -369,7 +369,7 @@ export function RecruitmentScreen({
                       })}>
                       <div className="absolute -top-2 -right-2 z-10 pointer-events-none">
                         <GothicWaxSeal
-                          label={`${def.cost}G`}
+                          label={`${def.cost} Guilders`}
                           size={30}
                           tone={canAfford ? 'gold' : 'brick'}
                         />
@@ -559,7 +559,7 @@ export function RecruitmentScreen({
                         <span>
                           {campaign.roster.length >= maxRoster
                             ? 'ROSTER FULL'
-                            : `RECRUIT — ${def.cost}G`}
+                            : `RECRUIT — ${def.cost} Guilders`}
                         </span>
                       </GothicStoneButton>
                     </div>
@@ -608,7 +608,7 @@ export function RecruitmentScreen({
                             onBuyEquip(id);
                           }}
                           className="shrink-0 min-h-[36px] px-2.5 text-[7px]">
-                          {def.cost}G
+                          {def.cost} Guilders
                         </GothicStoneButton>
                       </div>
                     );
@@ -656,7 +656,7 @@ export function RecruitmentScreen({
                             onBuyConsumable(id);
                           }}
                           className="shrink-0 min-h-[36px] px-2.5 text-[7px]">
-                          {def.cost}G
+                          {def.cost} Guilders
                         </GothicStoneButton>
                       </div>
                     );
@@ -733,7 +733,7 @@ export function RecruitmentScreen({
                               onBuyAux(ak);
                             }}
                             className="w-full min-h-[36px] text-[7px]">
-                            BUY — {def.cost}G
+                            BUY — {def.cost} Guilders
                           </GothicStoneButton>
                         </div>
                       );
@@ -1286,7 +1286,7 @@ export function CampaignHub({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <GothicPlaque label="GOLD" value={`${campaign.guilders}G`} tone="gold" />
+                <GothicPlaque label="GUILDERS" value={`${campaign.guilders} Guilders`} tone="gold" />
                 <GothicPlaque label="M" value={`${campaign.missionIndex}/30`} tone="stone" />
                 <GothicPlaque label="DIFF" value={campaign.difficulty} tone="blue" />
                 <GothicPlaque
@@ -1874,7 +1874,7 @@ export function CampaignHub({
                                 disabled={campaign.guilders < repairCost}
                                 onClick={() => handleRepairAux(aux.id)}
                                 className="shrink-0 min-h-[34px] px-2 text-[6px]">
-                                REPAIR ({repairCost}G)
+                                REPAIR ({repairCost} Guilders)
                               </GothicStoneButton>
                             )}
                           </div>
@@ -2264,7 +2264,7 @@ export function CampaignHub({
               </div>
               <GothicPlaque
                 label="PURSE"
-                value={`${campaign.guilders}G`}
+                value={`${campaign.guilders} Guilders`}
                 tone="gold"
               />
             </div>
@@ -2379,7 +2379,7 @@ export function CampaignHub({
                       {/* Wax Seal Price Tag / Sold Stamp */}
                       <div className="absolute -top-2.5 -right-2 z-10 pointer-events-none">
                         <GothicWaxSeal
-                          label={offer.purchased ? 'SOLD' : `${offer.cost}G`}
+                          label={offer.purchased ? 'SOLD' : `${offer.cost} Guilders`}
                           size={32}
                           tone={
                             offer.purchased
@@ -2582,7 +2582,7 @@ export function CampaignHub({
                           ? 'SOLD'
                           : rosterFull
                           ? 'ROSTER FULL'
-                          : `BUY — ${offer.cost}G`}
+                          : `BUY — ${offer.cost} Guilders`}
                       </GothicStoneButton>
                     </div>
                   );
@@ -2672,7 +2672,7 @@ export function AftermathScreen({
             <div>
               Guilders:{' '}
               <span style={{color: isWin ? '#1f5425' : MENU_PALETTE.inkSoft}}>
-                {isWin ? `+${report.guildersEarned}G` : '0G'}
+                {isWin ? `+${report.guildersEarned} Guilders` : '0 Guilders'}
               </span>
             </div>
             <div>

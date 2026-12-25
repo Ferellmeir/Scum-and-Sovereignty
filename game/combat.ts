@@ -903,6 +903,13 @@ export function getActiveUnit(state: BattleState): BattleUnit | null {
   return u ?? null;
 }
 
+export function isUnitInFrontOfAuxiliary(unit: SubRect, aux: BattleAuxiliary): boolean {
+  const screenDx =
+    unit.sx + unit.sw * 0.5 - (aux.sx + aux.sw * 0.5) -
+    (unit.sy + unit.sh * 0.5 - (aux.sy + aux.sh * 0.5));
+  return aux.facing === 'right' ? screenDx > 0 : screenDx < 0;
+}
+
 export function beginUnitTurn(state: BattleState): void {
   const unit = getActiveUnit(state);
   if (!unit) return;
@@ -2600,9 +2607,7 @@ export function buildCombatPreview(
       const rngSub = getEffectiveActionRange(active, action) * SUB;
       const d = subChebyshevDist(active, targetUnit);
       if (d <= 0 || d > rngSub) return null;
-      const hasLOS =
-        areUnitsEngaged(active, targetUnit, state.map) ||
-        (d > SUB && hasFootprintLOS(state.map, active, targetUnit, active.id));
+      const hasLOS = hasFootprintLOS(state.map, active, targetUnit, active.id);
       const extraHit = action === 'thrust' ? 10 * (active.abilityRanks.thrust ?? 1) : 0;
       const calc = computeMeleeHitChance(active, targetUnit, state, assistOn, extraHit);
       const eff = getEffectiveStats(active);
@@ -2662,6 +2667,7 @@ export function buildCombatPreview(
     }
 
     if (!targetUnit || !areUnitsEngaged(active, targetUnit, state.map)) return null;
+    const hasLOS = hasFootprintLOS(state.map, active, targetUnit, active.id);
 
     let extraBonus = 0;
     if (action === 'profane_thrust' && targetUnit.hp >= targetUnit.maxHp) extraBonus += 25;
@@ -2722,10 +2728,10 @@ export function buildCombatPreview(
     const previewAp = action === 'attack' ? getConfig('attackApCost') : ABILITY_DEFS[action].apCost;
     return {
       kind: 'melee',
-      chance: calc.chance,
+      chance: hasLOS ? calc.chance : 0,
       coverPct: 0,
-      breakdown: extraBreakdown,
-      hasLOS: true,
+      breakdown: hasLOS ? extraBreakdown : ['NO LINE OF SIGHT'],
+      hasLOS,
       apCost: previewAp,
       damageRange: `${Math.max(1, udef.minDmg + dmgBonus)}-${Math.max(1, udef.maxDmg + dmgBonus)}${rotNote}`,
       targetSx: targetUnit.sx,
@@ -3841,6 +3847,7 @@ export function executeCombatAction(
         !AUXILIARY_DEFS[a.kind].stationary &&
         a.team === unit.team &&
         areFootprintsOrthogonallyAdjacent(unit, a) &&
+        (a.kind !== 'death_idol' || isUnitInFrontOfAuxiliary(unit, a)) &&
         footprintContainsSub(a, cursor.sx, cursor.sy),
     );
     if (!aux) {
@@ -4678,7 +4685,9 @@ export function executeCombatAction(
     }
 
     if (action === 'cleave') {
-      const engagedFoes = getEngagedEnemies(unit, state.units, state.map);
+      const engagedFoes = getEngagedEnemies(unit, state.units, state.map).filter((foe) =>
+        hasFootprintLOS(state.map, unit, foe, unit.id),
+      );
       if (engagedFoes.length === 0) {
         gameAudio.playErrorBuzz();
         return false;
@@ -4717,16 +4726,10 @@ export function executeCombatAction(
         gameAudio.playErrorBuzz();
         return false;
       }
-      if (!areUnitsEngaged(unit, targetUnit, state.map)) {
-        if (d <= SUB) {
-          gameAudio.playErrorBuzz();
-          return false;
-        }
-        if (!hasFootprintLOS(state.map, unit, targetUnit, unit.id)) {
-          gameAudio.playErrorBuzz();
-          spawnFloatingText(state, targetUnit.sx, targetUnit.sy, 'NO LOS', '#f87171');
-          return false;
-        }
+      if (!hasFootprintLOS(state.map, unit, targetUnit, unit.id)) {
+        gameAudio.playErrorBuzz();
+        spawnFloatingText(state, targetUnit.sx, targetUnit.sy, 'NO LOS', '#f87171');
+        return false;
       }
     } else {
       const validUnitTarget = targetUnit && areUnitsEngaged(unit, targetUnit, state.map);
@@ -4739,6 +4742,11 @@ export function executeCombatAction(
         ) <= 1;
       if (!validUnitTarget && !validAuxTarget) {
         gameAudio.playErrorBuzz();
+        return false;
+      }
+      if (validUnitTarget && !hasFootprintLOS(state.map, unit, targetUnit!, unit.id)) {
+        gameAudio.playErrorBuzz();
+        spawnFloatingText(state, targetUnit!.sx, targetUnit!.sy, 'NO LOS', '#f87171');
         return false;
       }
     }
@@ -5512,13 +5520,10 @@ function processEndOfRoundEffects(state: BattleState): void {
           break;
         }
       }
-    } else if (aux.kind === 'death_idol') {
+    } else if (aux.kind === 'death_idol' && aux.turnCounter % 2 === 0) {
       let hitAny = false;
       for (const u of state.units) {
-        const isHostileTarget =
-          u.alive &&
-          u.team !== aux.team &&
-          (UNIT_DEFS[u.kind].faction !== 'necromortis' || u.team !== aux.team);
+        const isHostileTarget = u.alive && u.team !== aux.team;
         if (isHostileTarget && subChebyshevDist(aux, u) <= 5 * SUB) {
           hitAny = true;
           u.hp = Math.max(0, u.hp - 1);
@@ -5894,6 +5899,15 @@ export function executeTacticalRetreat(state: BattleState): void {
       : 'No warband combatants reached the map edge to escape.',
     true,
   );
+}
+
+export function debugWinBattle(state: BattleState): void {
+  if (state.ended) return;
+  if (state.phase === 'deployment') confirmDeployment(state);
+  for (const enemy of state.units) {
+    if (enemy.team === 'enemy') enemy.alive = false;
+  }
+  finalizeBattle(state, 'victory', undefined, true);
 }
 
 export function completePendingBattleEnd(state: BattleState): void {

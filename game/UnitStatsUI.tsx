@@ -1330,6 +1330,8 @@ export function CharacterInspectModal({
                   : aux.kind === 'phylactery'
                   ? `Stationary ${SUB}×${SUB} soul vessel (4 HP). Shatters when its tethered Spirit Binder falls, respawning them adjacent at 50% HP (min 4).`
                   : 'Stationary defensive structure (2x1 footprint, 35% directional cover). Cannot be pulled.'
+                : aux.kind === 'death_idol'
+                ? 'Must be pulled from its facing/front side at half movement speed.'
                 : 'Pulled from adjacent orthogonal tile at half movement speed.'}
             </div>
           </div>

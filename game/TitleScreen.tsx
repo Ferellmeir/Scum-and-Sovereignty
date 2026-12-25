@@ -192,7 +192,7 @@ export function HowToPlayModal({onClose, zIndex = 65}: HowToPlayModalProps) {
               Non-Fatal Failure &amp; 30-Mission Campaign Loop
             </h3>
             <p>
-              Begin with <strong>65 Guilders</strong> and pick starting Rank-1 abilities for Core/Monster recruits. Each mission offers <strong>1 of 3 contracts</strong> (Mini-Bosses on <strong>M10 &amp; M20</strong>, Rival Underlord on <strong>M30</strong> to unlock Difficulties <strong>1–9</strong>). Victories grant doubled XP (30/80/180), 8–12g, rare loot (10% Recruit/Aux, 20% Gear), and a 25% chance for Store access with skill previews. <strong>Mission failure is non-fatal</strong>: failing or retreating with ≥1 surviving unit returns them healed to the Hub (0 XP/rewards) so your campaign continues; losing all units ends the run.
+              Begin with <strong>65 Guilders</strong> and pick starting Rank-1 abilities for Core/Monster recruits. Each mission offers <strong>1 of 3 contracts</strong> (Mini-Bosses on <strong>M10 &amp; M20</strong>, Rival Underlord on <strong>M30</strong> to unlock Difficulties <strong>1–9</strong>). Victories grant doubled XP (30/80/180), 8–12 Guilders, rare loot (10% Recruit/Aux, 20% Gear), and a 25% chance for Store access with skill previews. <strong>Mission failure is non-fatal</strong>: failing or retreating with ≥1 surviving unit returns them healed to the Hub (0 XP/rewards) so your campaign continues; losing all units ends the run.
             </p>
           </section>
         </div>
@@ -231,6 +231,8 @@ export interface TitleScreenProps {
   onClearSave: () => void;
   musicVolume: number;
   onMusicVolumeChange: (v: number) => void;
+  textSize: 'small' | 'standard' | 'large';
+  onTextSizeChange: (size: 'small' | 'standard' | 'large') => void;
   musicMuted: boolean;
   onToggleMusicMute: () => void;
   sfxVolume: number;
@@ -271,6 +273,8 @@ export function TitleScreen({
   onClearSave,
   musicVolume,
   onMusicVolumeChange,
+  textSize,
+  onTextSizeChange,
   musicMuted,
   onToggleMusicMute,
   sfxVolume,
@@ -1047,6 +1051,36 @@ export function TitleScreen({
                 aria-label="Music Volume"
                 className="w-full accent-[#8a929e] cursor-pointer"
               />
+            </div>
+
+            <div className="bg-slate-950/65 border border-slate-800 rounded-lg p-3 space-y-2">
+              <div className="text-xs sm:text-sm font-bold text-slate-200">Text Size</div>
+              <div className="grid grid-cols-3 gap-2" role="group" aria-label="Text Size">
+                {([
+                  ['small', 'Smaller'],
+                  ['standard', 'Standard'],
+                  ['large', 'Larger'],
+                ] as const).map(([value, label]) => {
+                  const selected = textSize === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        gameAudio.playCrispClick();
+                        onTextSizeChange(value);
+                      }}
+                      className={`min-h-[40px] px-2 py-1 rounded border text-xs font-bold transition-colors ${
+                        selected
+                          ? 'bg-teal-900/70 border-teal-400 text-teal-100'
+                          : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-200'
+                      }`}>
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* SFX Volume & Mute */}

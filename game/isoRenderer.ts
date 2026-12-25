@@ -2307,11 +2307,18 @@ function drawAuxiliary(
   assets: Record<string, HTMLImageElement | null>,
   time: number,
   isSelected = false,
+  multiplayerPlayerIds?: {player1Id: string; player2Id: string},
 ): void {
   const def = AUXILIARY_DEFS[aux.kind];
   const elev = getFootprintVisualElev(map, aux.renderSx, aux.renderSy, aux.sw, aux.sh);
   const pos = getAuxAnchorWorldPos(aux, map);
   const m = getAuxSpriteMetrics(aux, pos, assets);
+  const playerColor = aux.team !== 'player' || !multiplayerPlayerIds
+    ? THEME.colors.playerTeal
+    : aux.controllerId === multiplayerPlayerIds.player1Id ? '#72e87d' : '#7db5ff';
+  const playerDark = !multiplayerPlayerIds
+    ? THEME.colors.playerTealDark
+    : aux.controllerId === multiplayerPlayerIds.player1Id ? '#1f5425' : '#273d5e';
 
   if (aux.sw > SUB) {
     // 8x4 (32 sub-square) Makeshift Barricade footprint outline
@@ -2321,7 +2328,7 @@ function drawAuxiliary(
     ctx.strokeStyle = isSelected
       ? '#ffffff'
       : aux.team === 'player'
-      ? THEME.colors.playerTeal
+      ? playerColor
       : THEME.colors.enemyCrimson;
     ctx.lineWidth = isSelected ? 2.5 : 1.8;
     ctx.stroke();
@@ -2380,8 +2387,8 @@ function drawAuxiliary(
       ctx.stroke();
     }
 
-    ctx.fillStyle = aux.team === 'player' ? 'rgba(29, 110, 92, 0.38)' : 'rgba(122, 37, 28, 0.42)';
-    ctx.strokeStyle = aux.team === 'player' ? THEME.colors.playerTeal : THEME.colors.enemyCrimson;
+    ctx.fillStyle = aux.team === 'player' ? playerDark : 'rgba(122, 37, 28, 0.42)';
+    ctx.strokeStyle = aux.team === 'player' ? playerColor : THEME.colors.enemyCrimson;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.ellipse(pos.x, pos.y + 4, 28, 13, 0, 0, Math.PI * 2);
@@ -2410,6 +2417,7 @@ function drawAuxOverheadUI(
   aux: BattleAuxiliary,
   map: TacticalMap,
   assets: Record<string, HTMLImageElement | null>,
+  multiplayerPlayerIds?: {player1Id: string; player2Id: string},
 ): void {
   const def = AUXILIARY_DEFS[aux.kind];
   const pos = getAuxAnchorWorldPos(aux, map);
@@ -2436,7 +2444,9 @@ function drawAuxOverheadUI(
     const barY = Math.round(m.barTopY);
     ctx.fillStyle = '#120a1f';
     ctx.fillRect(barX - 1, barY - 1, barW + 2, 7);
-    ctx.fillStyle = aux.team === 'player' ? THEME.colors.playerTeal : THEME.colors.enemyCrimson;
+    ctx.fillStyle = aux.team === 'player'
+      ? !multiplayerPlayerIds ? THEME.colors.playerTeal : aux.controllerId === multiplayerPlayerIds.player1Id ? '#72e87d' : '#7db5ff'
+      : THEME.colors.enemyCrimson;
     ctx.fillRect(barX, barY, Math.round(barW * Math.max(0, Math.min(1, aux.hp / Math.max(1, aux.maxHp)))), 5);
 
     if (def.cooldown && def.cooldown > 0) {
@@ -2483,6 +2493,7 @@ function drawUnitToken(
   map: TacticalMap,
   assets: Record<string, HTMLImageElement | null>,
   time: number,
+  multiplayerPlayerIds?: {player1Id: string; player2Id: string},
 ): void {
   const elev = getFootprintVisualElev(map, unit.renderSx, unit.renderSy, unit.sw, unit.sh);
   const pos = getUnitWorldPos(unit, map);
@@ -2490,8 +2501,17 @@ function drawUnitToken(
   const m = getUnitSpriteMetrics(unit, pos, assets);
 
   const isPlayer = unit.team === 'player';
+  const isPlayerOne = multiplayerPlayerIds && unit.controllerId === multiplayerPlayerIds.player1Id;
+  const playerColor = !multiplayerPlayerIds ? THEME.colors.playerTeal : isPlayerOne ? '#72e87d' : '#7db5ff';
+  const playerDark = !multiplayerPlayerIds ? THEME.colors.playerTealDark : isPlayerOne ? '#1f5425' : '#273d5e';
+  const playerFootprint = !multiplayerPlayerIds
+    ? 'rgba(78, 227, 193, 0.34)'
+    : isPlayerOne ? 'rgba(114, 232, 125, 0.38)' : 'rgba(125, 181, 255, 0.38)';
+  const playerFootprintActive = !multiplayerPlayerIds
+    ? 'rgba(78, 227, 193, 0.85)'
+    : isPlayerOne ? 'rgba(114, 232, 125, 0.88)' : 'rgba(125, 181, 255, 0.88)';
   const isLarge = unit.tier === 'monster' || Boolean(unit.isBoss);
-  const ringColor = isPlayer ? THEME.colors.playerTeal : THEME.colors.enemyCrimson;
+  const ringColor = isPlayer ? playerColor : THEME.colors.enemyCrimson;
   const baseRx = isLarge ? 29 : 24;
   const baseRy = isLarge ? 13.5 : 11.5;
 
@@ -2499,7 +2519,7 @@ function drawUnitToken(
   traceSubRectDiamond(ctx, unit.renderSx, unit.renderSy, unit.sw, unit.sh, elev, 0.08);
   ctx.fillStyle = isActive
     ? isPlayer
-      ? 'rgba(78, 227, 193, 0.16)'
+      ? (multiplayerPlayerIds ? isPlayerOne ? 'rgba(114, 232, 125, 0.18)' : 'rgba(125, 181, 255, 0.18)' : 'rgba(78, 227, 193, 0.16)')
       : 'rgba(232, 93, 74, 0.18)'
     : 'rgba(0, 0, 0, 0)';
   if (isActive) ctx.fill();
@@ -2507,10 +2527,10 @@ function drawUnitToken(
     ? 'rgba(240, 164, 72, 0.85)'
     : isActive
     ? isPlayer
-      ? 'rgba(78, 227, 193, 0.85)'
+      ? playerFootprintActive
       : 'rgba(232, 93, 74, 0.85)'
     : isPlayer
-    ? 'rgba(78, 227, 193, 0.34)'
+    ? playerFootprint
     : 'rgba(232, 93, 74, 0.34)';
   ctx.lineWidth = isActive || isEngagedWithActive ? 1.8 : 1.1;
   ctx.stroke();
@@ -2534,7 +2554,7 @@ function drawUnitToken(
   }
 
   // Distinct Faction Base Shape (Ellipse for Ally, Diamond for Rival)
-  ctx.fillStyle = isPlayer ? 'rgba(29, 110, 92, 0.55)' : 'rgba(122, 37, 28, 0.58)';
+  ctx.fillStyle = isPlayer ? `${playerDark}cc` : 'rgba(122, 37, 28, 0.58)';
   ctx.strokeStyle = isEngagedWithActive ? THEME.colors.lanternAmber : isInspected ? '#ffffff' : ringColor;
   ctx.lineWidth = isActive || isInspected ? 2.6 : 1.8;
 
@@ -2656,6 +2676,7 @@ function drawUnitOverheadUI(
   unit: BattleUnit,
   map: TacticalMap,
   assets: Record<string, HTMLImageElement | null>,
+  multiplayerPlayerIds?: {player1Id: string; player2Id: string},
 ): void {
   const pos = getUnitWorldPos(unit, map);
   const def = UNIT_DEFS[unit.kind];
@@ -2676,7 +2697,9 @@ function drawUnitOverheadUI(
   ctx.fillStyle = 'rgba(12, 14, 20, 0.92)';
   ctx.fillRect(barX - 1, barY - 1, barW + 2, backingH);
   const hpRatio = Math.max(0, Math.min(1, unit.hp / Math.max(1, unit.maxHp)));
-  ctx.fillStyle = isPlayer ? THEME.colors.playerTeal : THEME.colors.enemyCrimson;
+  ctx.fillStyle = isPlayer
+    ? !multiplayerPlayerIds ? THEME.colors.playerTeal : unit.controllerId === multiplayerPlayerIds.player1Id ? '#72e87d' : '#7db5ff'
+    : THEME.colors.enemyCrimson;
   ctx.fillRect(barX, barY, barW * hpRatio, 5);
 
   if (hasSpells) {
@@ -3265,6 +3288,7 @@ export function renderBattleCanvas(
   time: number,
   showFogOfWar = true,
   weatherPool?: WeatherPool,
+  multiplayerPlayerIds?: {player1Id: string; player2Id: string},
 ): void {
   const weather: WeatherType = state.map.weather ?? 'none';
 
@@ -4293,7 +4317,7 @@ export function renderBattleCanvas(
       state.selectedDeployEntity.id === aux.id;
     drawList.push({
       depth: aux.renderSx + aux.sw * 0.5 + aux.renderSy + aux.sh * 0.5 + 0.5,
-      draw: () => drawAuxiliary(ctx, aux, map, assets, time, isAuxDeploySel),
+      draw: () => drawAuxiliary(ctx, aux, map, assets, time, isAuxDeploySel, multiplayerPlayerIds),
     });
   }
 
@@ -4309,7 +4333,7 @@ export function renderBattleCanvas(
     const isEng = activeUnit ? areUnitsEngaged(activeUnit, unit, map) : false;
     drawList.push({
       depth: unit.renderSx + unit.sw * 0.5 + unit.renderSy + unit.sh * 0.5 + 0.8,
-      draw: () => drawUnitToken(ctx, unit, isAct, isInsp, isEng, map, assets, time),
+      draw: () => drawUnitToken(ctx, unit, isAct, isInsp, isEng, map, assets, time, multiplayerPlayerIds),
     });
   }
 
@@ -4487,12 +4511,12 @@ export function renderBattleCanvas(
   for (const aux of state.auxiliaries) {
     if (!aux.alive) continue;
     if (showFogOfWar && !isAuxVisibleToPlayer(state, aux)) continue;
-    drawAuxOverheadUI(ctx, aux, map, assets);
+    drawAuxOverheadUI(ctx, aux, map, assets, multiplayerPlayerIds);
   }
   for (const unit of state.units) {
     if (!unit.alive) continue;
     if (showFogOfWar && !isUnitVisibleToPlayer(state, unit)) continue;
-    drawUnitOverheadUI(ctx, unit, map, assets);
+    drawUnitOverheadUI(ctx, unit, map, assets, multiplayerPlayerIds);
   }
 
   // Overhead "ACT AFTER" badges for eligible Delay Turn allies so labels never hide behind sprites

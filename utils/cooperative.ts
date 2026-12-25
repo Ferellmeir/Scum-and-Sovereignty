@@ -1,11 +1,21 @@
-import type {BattleState, CampaignState, MissionContract} from '../game/types';
+import type {
+  AftermathReport,
+  BattleState,
+  CampaignScreen,
+  CampaignState,
+  MissionContract,
+} from '../game/types';
 
 export type CooperativeEventType =
   | 'campaign'
   | 'mission-vote'
   | 'deployment-ready'
   | 'battle-state'
-  | 'battle-finished';
+  | 'battle-finished'
+  | 'coop-save-request'
+  | 'coop-save'
+  | 'coop-load-request'
+  | 'coop-load';
 
 export interface CooperativeEvent {
   game: 'scum-sovereignty-coop';
@@ -22,6 +32,53 @@ export interface CooperativeCampaignSnapshot {
 export interface CooperativeMissionVote {
   contractId: string;
   contract: MissionContract;
+}
+
+export interface CooperativeGameSave {
+  version: 1;
+  hostPlayerId: string;
+  guestPlayerId: string;
+  hostCampaign: CampaignState;
+  guestCampaign: CampaignState;
+  battle: string | null;
+  campaignScreen: CampaignScreen;
+  score: number;
+  aftermathReport: AftermathReport | null;
+  savedAt: number;
+}
+
+const COOP_SAVE_STORAGE_KEY = 'scum_and_sovereignty_coop_save_v1';
+
+export function saveCooperativeGame(save: CooperativeGameSave): boolean {
+  try {
+    localStorage.setItem(COOP_SAVE_STORAGE_KEY, JSON.stringify(save));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadCooperativeGame(): CooperativeGameSave | null {
+  try {
+    const raw = localStorage.getItem(COOP_SAVE_STORAGE_KEY);
+    if (!raw) return null;
+    const save = JSON.parse(raw) as CooperativeGameSave;
+    if (
+      save?.version !== 1 ||
+      !save.hostCampaign ||
+      !Array.isArray(save.hostCampaign.roster) ||
+      !save.guestCampaign ||
+      !Array.isArray(save.guestCampaign.roster) ||
+      typeof save.hostPlayerId !== 'string' ||
+      typeof save.guestPlayerId !== 'string' ||
+      !['RECRUIT', 'HUB', 'BATTLE', 'AFTERMATH'].includes(save.campaignScreen)
+    ) {
+      return null;
+    }
+    return save;
+  } catch {
+    return null;
+  }
 }
 
 export function isCooperativeEvent(value: unknown): value is CooperativeEvent {

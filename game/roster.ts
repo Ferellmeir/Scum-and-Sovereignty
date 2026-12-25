@@ -1851,7 +1851,7 @@ export const AUXILIARY_DEFS: Record<AuxiliaryKind, AuxiliaryDefinition> = {
     maxHp: 8,
     assetKey: 'aux_death_idol',
     baseFacing: 'right',
-    description: '8 HP. Deals 1 necrotic damage to non-Necromortis or hostile opposing foes within 5 range each round.',
+    description: '8 HP. Can be pulled from the front by a character at half speed. Deals 1 damage to each enemy character within 5 range every other turn.',
   },
   rite_twilight: {
     kind: 'rite_twilight',
@@ -2025,18 +2025,45 @@ const NECROMORTIS_NAMES = [
   'Varek', 'Mordai', 'Kaelen', 'Sable', 'Orlov', 'Dusk', 'Malcor', 'Thren',
   'Vesper', 'Garrick', 'Nyx', 'Corvus', 'Bram', 'Ulric', 'Silas', 'Riven',
   'Cinder', 'Oswin', 'Jareth', 'Grim', 'Marrow', 'Vex', 'Torin', 'Harrow',
+  'Varnok', 'Thassara', 'Mordelai', 'Cyrene Voss', 'Belthas', 'Iskara',
+  'Draven Holt', 'Nyxara', 'Orthas the Pale', 'Lirien Black', 'Kaelthor',
+  'Seraphine Vale', 'Gorthan', 'Mirelle', 'Vesperian', 'Draxus', 'Elowen Shade',
+  'Rhaziel', 'Isolde Crowe', 'Malphas', 'Tenebra', 'Corvinus', 'Ashara Night',
+  'Voldric', 'Selene Marrow', 'Kharos', 'Livia Graves', 'Enoch Vile', 'Mirath',
+  'Sablethorn', 'Ozymand', 'Caelia Dust', 'Vorath', 'Nerezza', 'Balinor',
+  'Ysolde', 'Dementor', 'Ravena', 'Thalric Bone', 'Iris Blackwood', 'Mortanis',
+  'Zephyra', 'Gildor', 'Umbra', 'Cassian Vale', 'Nocturne', 'Hesper', 'Valchar',
+  'Lysandra Crypt', 'Erebus',
 ];
 
-const WERERAT_NAMES = [
+const WERERAT_NAMES = Array.from(new Set([
   'Skritch', 'Gnaw', 'Vexis', 'Scurry', 'Retch', 'Nib', 'Canker', 'Blight',
   'Skulk', 'Mange', 'Rasp', 'Fester', 'Titch', 'Snarl', 'Sump', 'Twitch',
   'Gutter', 'Krik', 'Scab', 'Whisk', 'Slink', 'Pox', 'Chitter', 'Rotfang',
-];
+  'Skritch', 'Nib', 'Grell', 'Squeam', 'Ratter', 'Verminia', 'Scab', 'Twitch',
+  'Pox', 'Mange', 'Slink', 'Cinder Tail', 'Hunch', 'Fester', 'Whisk', 'Grub',
+  'Rottooth', 'Scurry', 'Pale-Eye', 'Drip', 'Knuckle', 'Filch', 'Snipe', 'Gutter',
+  'Crooktooth', 'Limp', 'Ashfur', 'Picket', 'Snaggle', 'Ditch', 'Reek', 'Bile',
+  'Scratch', 'Hop', 'Wither', 'Tatter', 'Pinknose', 'Stump', 'Crawl', 'Muck',
+  'Shiv', 'Blight', 'Runt', 'Coil', 'Soot', 'Flick', 'Grime', 'Puddle',
+  'Fangless', 'Mother’s Own',
+]));
 
 const BARONS_MEN_NAMES = [
   'Aldric', 'Bram', 'Cedric', 'Doran', 'Edric', 'Fletcher', 'Gawain', 'Hal',
   'Jory', 'Kenric', 'Lothar', 'Marek', 'Nolan', 'Osric', 'Perrin', 'Roland',
   'Stanton', 'Taren', 'Ulf', 'Willem', 'Yorick', 'Conrad', 'Baird', 'Gareth',
+  'Harlan Crowe', 'Tomas Redd', 'Edric Voss', 'Willem Pike', 'Garrett Shaw',
+  'Lucian Holt', 'Bram Keller', 'Jonas Pike', 'Marcus Reed', 'Dain Fletcher',
+  'Oren Blake', 'Cedric Ash', 'Ralf Stern', 'Hugo Marsh', 'Elias Croft',
+  'Victor Hane', 'Leonard Greaves', 'Simon Holt', 'Conrad Vale', 'Felix Brandt',
+  'Rowan Steele', 'Alaric Dunn', 'Tobias Crane', 'Percival Shaw', 'Duncan Reed',
+  'Nathaniel Cross', 'Benedict Moore', 'Quentin Hale', 'Silas Quinn', 'Everett Kane',
+  'Godfrey Ash', 'Tristan Vogt', 'Lambert Pike', 'Casper Renn', 'Oswald Berg',
+  'Frederick Lowe', 'Ambrose Colt', 'Reginald Shaw', 'Vincent Thorne',
+  'Hubert Crane', 'Matthias Voss', 'Leopold Hart', 'Conrad Flint', 'Rainer Wolf',
+  'Dietrich Moss', 'Anselm Grey', 'Bertram Cole', 'Johannes Pike', 'Wilhelm Stern',
+  'Bastion Crowe',
 ];
 
 const NECROMORTIS_RIVAL_NAMES = [
@@ -2221,9 +2248,10 @@ export function createUnit(
       : def.faction === 'barons_men'
       ? BARONS_MEN_NAMES
       : NECROMORTIS_NAMES;
+  const rolledName = namePool[Math.floor(Math.random() * namePool.length)];
   const unit: RosterUnit = {
     id: nextUid('unit'),
-    name: customName ?? `${namePool[Math.floor(Math.random() * namePool.length)]} the ${def.name}`,
+    name: customName ?? (rolledName.includes(' ') ? rolledName : `${rolledName} the ${def.name}`),
     kind,
     tier: def.tier,
     level: 1,

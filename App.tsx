@@ -6,6 +6,8 @@ import {
   Minimize2,
   Play,
   RotateCw,
+  Save,
+  FolderOpen,
   Shield,
   Sparkles,
   Volume2,
@@ -52,6 +54,7 @@ import {
   confirmDeployment,
   createBattleState,
   createCooperativeBattleState,
+  debugWinBattle,
   executeCombatAction,
   executeDelayTurn,
   executeTacticalRetreat,
@@ -67,8 +70,10 @@ import {
   getUnitVision,
   handleDeploymentSubClick,
   isAuxVisibleToPlayer,
+  isUnitInFrontOfAuxiliary,
   isUnitVisibleToPlayer,
   isValidDeploymentSub,
+  recalculateBattleVisibility,
   stepEnemyAi,
 } from './game/combat';
 import {
@@ -93,6 +98,7 @@ import {
 import {
   areFootprintsOrthogonallyAdjacent,
   areUnitsEngaged,
+  computeReachableSubs,
   DISENGAGE_GRACE_SUB_SQUARES,
   footprintContainsSub,
   getEffectiveSpeed,
@@ -100,8 +106,10 @@ import {
   getMoveBudgetSubsForAp,
   getUnitEffectiveSpacesPerAp,
   getUnitSubSquaresPerAp,
+  isFootprintWalkable,
   isFootprintOnMapEdge,
   resolveReachableAnchor,
+  resolveValidPlacementAnchor,
   SUB,
 } from './game/mapGen';
 import {
@@ -146,10 +154,13 @@ import {
 import BackgroundMusic from './utils/BackgroundMusic';
 import {
   CooperativeEvent,
+  CooperativeGameSave,
   CooperativeMissionVote,
   decodeBattleState,
   encodeBattleState,
   isCooperativeEvent,
+  loadCooperativeGame,
+  saveCooperativeGame,
 } from './utils/cooperative';
 import {
   createFixedStepper,
@@ -172,6 +183,21 @@ interface CustomWindow extends Window {
 }
 
 const TOTAL_CAMPAIGN_MISSIONS = 30;
+type TextSizePreference = 'small' | 'standard' | 'large';
+const TEXT_SIZE_SCALE: Record<TextSizePreference, number> = {
+  small: 0.9,
+  standard: 1,
+  large: 1.125,
+};
+
+function loadTextSizePreference(): TextSizePreference {
+  try {
+    const saved = localStorage.getItem('scum_and_sovereignty_text_size_v1');
+    return saved === 'small' || saved === 'large' || saved === 'standard' ? saved : 'standard';
+  } catch {
+    return 'standard';
+  }
+}
 
 const isCoarsePointer = () =>
   typeof window !== 'undefined' &&
@@ -294,9 +320,24 @@ export default function App() {
     getConfig('defaultSfxVolume'),
   );
   const [musicMuted, setMusicMuted] = useState(false);
+  const [textSize, setTextSize] = useState<TextSizePreference>(loadTextSizePreference);
   const [musicVolume, setMusicVolume] = useState<number>(
     getConfig('defaultMusicVolume'),
   );
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const previousFontSize = root.style.fontSize;
+    root.style.fontSize = `${16 * TEXT_SIZE_SCALE[textSize]}px`;
+    try {
+      localStorage.setItem('scum_and_sovereignty_text_size_v1', textSize);
+    } catch {
+      // Keep the current selection for this session if storage is unavailable.
+    }
+    return () => {
+      root.style.fontSize = previousFontSize;
+    };
+  }, [textSize]);
   const [isQuitResting, setIsQuitResting] = useState(false);
   const [assistOn, setAssistOn] = useState(false);
   const assistOnRef = useRef(assistOn);
@@ -322,6 +363,12 @@ export default function App() {
   const peerMissionVoteRef = useRef<CooperativeMissionVote | null>(null);
   const [coopDeploymentReady, setCoopDeploymentReady] = useState(false);
   const [peerDeploymentReady, setPeerDeploymentReady] = useState(false);
+  const [coopSaveStatus, setCoopSaveStatus] = useState('');
+  const [debugMode, setDebugMode] = useState(false);
+  const [debugMoveUnitId, setDebugMoveUnitId] = useState<string | null>(null);
+  const [debugStatus, setDebugStatus] = useState('');
+  const coopDeploymentReadyRef = useRef(false);
+  const peerDeploymentReadyRef = useRef(false);
   const [campaignScreen, setCampaignScreen] = useState<CampaignScreen>('RECRUIT');
   const [aftermathReport, setAftermathReport] = useState<AftermathReport | null>(
     null,
@@ -736,6 +783,8 @@ export default function App() {
     setPeerMissionVote(null);
     setCoopDeploymentReady(false);
     setPeerDeploymentReady(false);
+    coopDeploymentReadyRef.current = false;
+    peerDeploymentReadyRef.current = false;
     beginBattle(battle);
   };
 
@@ -790,20 +839,15 @@ export default function App() {
   const confirmSharedDeploymentRef = useRef<() => void>(() => {});
   confirmSharedDeploymentRef.current = confirmSharedDeployment;
 
-  useEffect(() => {
-    if (isCoopActive && isCoopHost && coopDeploymentReady && peerDeploymentReady) {
-      confirmSharedDeploymentRef.current();
-    }
-  }, [coopDeploymentReady, isCoopActive, isCoopHost, peerDeploymentReady]);
-
   const handleConfirmDeployment = useCallback(() => {
     const b = battleRef.current;
     if (!b || b.phase !== 'deployment' || b.ended) return;
     if (isCoopActive) {
-      if (coopDeploymentReady) return;
+      if (coopDeploymentReadyRef.current) return;
+      coopDeploymentReadyRef.current = true;
       setCoopDeploymentReady(true);
       sendCoopMessage('deployment-ready', {});
-      if (isCoopHost && peerDeploymentReady) {
+      if (isCoopHost && peerDeploymentReadyRef.current) {
         confirmSharedDeploymentRef.current();
       }
       return;
@@ -811,12 +855,138 @@ export default function App() {
     confirmSharedDeployment();
   }, [
     confirmSharedDeployment,
-    coopDeploymentReady,
     isCoopActive,
     isCoopHost,
-    peerDeploymentReady,
     sendCoopMessage,
   ]);
+
+  const makeCooperativeSave = useCallback((): CooperativeGameSave | null => {
+    if (!isCoopHost || !coopHostId) return null;
+    const guestPlayerId = coopPlayers.find((id) => id !== coopHostId);
+    const otherCampaign = peerCampaignRef.current;
+    if (!guestPlayerId || !otherCampaign) return null;
+    const hostCampaign = campaign;
+    const guestCampaign = otherCampaign;
+    const battle = battleRef.current;
+    return {
+      version: 1,
+      hostPlayerId: coopHostId,
+      guestPlayerId,
+      hostCampaign,
+      guestCampaign,
+      battle: battle ? encodeBattleState(battle) : null,
+      campaignScreen,
+      score: gameStateRef.current.score,
+      aftermathReport,
+      savedAt: Date.now(),
+    };
+  }, [aftermathReport, campaign, campaignScreen, coopHostId, coopPlayers, isCoopHost]);
+
+  const applyCooperativeSave = useCallback(
+    (save: CooperativeGameSave): boolean => {
+      if (!coopHostId || coopPlayers.length < 2) return false;
+      const guestPlayerId = coopPlayers.find((id) => id !== coopHostId);
+      if (!guestPlayerId) return false;
+      const ownCampaign = isCoopHost ? save.hostCampaign : save.guestCampaign;
+      const otherCampaign = isCoopHost ? save.guestCampaign : save.hostCampaign;
+      const battle = save.battle ? decodeBattleState(save.battle) : null;
+      if (save.campaignScreen === 'BATTLE' && !battle) return false;
+
+      const ownerIdMap = new Map([
+        [save.hostPlayerId, coopHostId],
+        [save.guestPlayerId, guestPlayerId],
+      ]);
+      if (battle) {
+        for (const unit of battle.units) {
+          if (unit.controllerId) unit.controllerId = ownerIdMap.get(unit.controllerId) ?? unit.controllerId;
+        }
+        for (const auxiliary of battle.auxiliaries) {
+          if (auxiliary.controllerId) {
+            auxiliary.controllerId = ownerIdMap.get(auxiliary.controllerId) ?? auxiliary.controllerId;
+          }
+        }
+        battleRef.current = battle;
+        resetWeatherSplashes(weatherPoolRef.current, battle.map);
+      } else {
+        battleRef.current = null;
+      }
+
+      setCampaign(ownCampaign);
+      peerCampaignRef.current = otherCampaign;
+      setPeerCampaign(otherCampaign);
+      setCampaignScreen(save.campaignScreen);
+      setAftermathReport(save.aftermathReport);
+      setCoopDeploymentReady(false);
+      setPeerDeploymentReady(false);
+      coopDeploymentReadyRef.current = false;
+      peerDeploymentReadyRef.current = false;
+      levelStartScoreRef.current = save.score;
+      prevLevelRef.current = ownCampaign.missionIndex;
+      setGameState((current) => ({
+        ...current,
+        status: 'PLAYING',
+        level: Math.min(ownCampaign.missionIndex, TOTAL_CAMPAIGN_MISSIONS),
+        score: save.score,
+      }));
+      setIsGameMenuOpen(false);
+      setCoopSaveStatus('Multiplayer game loaded.');
+      bumpBattleUi();
+      return true;
+    },
+    [bumpBattleUi, coopHostId, coopPlayers, isCoopHost, resetWeatherSplashes],
+  );
+
+  const saveCooperativeSession = useCallback(() => {
+    if (!isCoopHost) {
+      sendCoopMessage('coop-save-request', {});
+      setCoopSaveStatus('Asked the host to save the multiplayer game.');
+      return;
+    }
+    const save = makeCooperativeSave();
+    if (!save) {
+      setCoopSaveStatus('Waiting for your teammate’s campaign to sync.');
+      return;
+    }
+    if (!saveCooperativeGame(save)) {
+      setCoopSaveStatus('Save failed. Browser storage is unavailable or full.');
+      return;
+    }
+    sendCoopMessage('coop-save', save);
+    setCoopSaveStatus('Multiplayer game saved on both devices.');
+  }, [isCoopHost, makeCooperativeSave, sendCoopMessage]);
+
+  const loadCooperativeSession = useCallback(() => {
+    if (!isCoopHost) {
+      sendCoopMessage('coop-load-request', {});
+      setCoopSaveStatus('Asked the host to load the multiplayer save.');
+      return;
+    }
+    const save = loadCooperativeGame();
+    if (!save) {
+      setCoopSaveStatus('No multiplayer save found on the host device.');
+      return;
+    }
+    if (!applyCooperativeSave(save)) {
+      setCoopSaveStatus('This multiplayer save could not be loaded.');
+      return;
+    }
+    sendCoopMessage('coop-load', save);
+  }, [applyCooperativeSave, isCoopHost, sendCoopMessage]);
+
+  const debugSkipDeployment = useCallback(() => {
+    const battle = battleRef.current;
+    if (!battle || battle.phase !== 'deployment' || battle.ended) return;
+    if (isCoopActive && !isCoopHost) {
+      setDebugStatus('Only the host can advance deployment in co-op.');
+      return;
+    }
+    coopDeploymentReadyRef.current = true;
+    peerDeploymentReadyRef.current = true;
+    setCoopDeploymentReady(true);
+    setPeerDeploymentReady(true);
+    confirmSharedDeployment();
+    setDebugStatus('Deployment skipped.');
+  }, [confirmSharedDeployment, isCoopActive, isCoopHost]);
 
   const handleRetryCurrentMission = useCallback(() => {
     setIsGameMenuOpen(false);
@@ -930,10 +1100,44 @@ export default function App() {
     ],
   );
 
+  const debugAutoWin = useCallback(() => {
+    const battle = battleRef.current;
+    if (!battle || battle.ended) return;
+    if (isCoopActive && !isCoopHost) {
+      setDebugStatus('Only the host can finish a co-op battle.');
+      return;
+    }
+    debugWinBattle(battle);
+    handleBattleFinished(battle);
+    setDebugStatus('Battle won.');
+  }, [handleBattleFinished, isCoopActive, isCoopHost]);
+
   useEffect(() => {
     onRemoteEventRef.current = (rawEvent: unknown) => {
       if (!isCooperativeEvent(rawEvent) || rawEvent.sender === coopPlayerId) return;
       const payload = rawEvent.payload as any;
+
+      if (rawEvent.type === 'coop-save-request') {
+        if (isCoopHost) saveCooperativeSession();
+        return;
+      }
+
+      if (rawEvent.type === 'coop-load-request') {
+        if (isCoopHost) loadCooperativeSession();
+        return;
+      }
+
+      if (rawEvent.type === 'coop-save' && payload?.version === 1) {
+        if (!isCoopHost && saveCooperativeGame(payload as CooperativeGameSave)) {
+          setCoopSaveStatus('Multiplayer game saved on both devices.');
+        }
+        return;
+      }
+
+      if (rawEvent.type === 'coop-load' && payload?.version === 1) {
+        if (!isCoopHost) applyCooperativeSave(payload as CooperativeGameSave);
+        return;
+      }
 
       if (rawEvent.type === 'campaign' && payload?.campaign) {
         const incomingCampaign = payload.campaign as CampaignState;
@@ -956,7 +1160,15 @@ export default function App() {
       }
 
       if (rawEvent.type === 'deployment-ready') {
+        const currentBattle = battleRef.current;
+        if (!currentBattle || currentBattle.phase !== 'deployment' || currentBattle.ended) {
+          return;
+        }
+        peerDeploymentReadyRef.current = true;
         setPeerDeploymentReady(true);
+        if (isCoopHost && coopDeploymentReadyRef.current) {
+          confirmSharedDeploymentRef.current();
+        }
         return;
       }
 
@@ -994,7 +1206,10 @@ export default function App() {
     coopHostId,
     coopPlayerId,
     handleBattleFinished,
+    applyCooperativeSave,
     isCoopHost,
+    loadCooperativeSession,
+    saveCooperativeSession,
   ]);
 
   useEffect(() => {
@@ -1131,6 +1346,7 @@ export default function App() {
             a.alive &&
             !AUXILIARY_DEFS[a.kind].stationary &&
             a.team === 'player' &&
+            (a.kind !== 'death_idol' || isUnitInFrontOfAuxiliary(unit, a)) &&
             areFootprintsOrthogonallyAdjacent(unit, a),
         );
       if (hasAdjAux) {
@@ -1150,6 +1366,13 @@ export default function App() {
 
   const handleSelectActionButton = useCallback(
     (mode: SelectedActionMode, unit: BattleUnit, battle: BattleState) => {
+      if (
+        isCoopActive &&
+        unit.controllerId &&
+        unit.controllerId !== coopPlayerId
+      ) {
+        return;
+      }
       clearPendingTapAction();
       tapTrackerRef.current.entityKey = null;
       const selfCursor: HoveredSubCursor = {
@@ -1189,7 +1412,7 @@ export default function App() {
       gameAudio.playCrispClick();
       bumpBattleUi();
     },
-    [bumpBattleUi, clearPendingTapAction],
+    [bumpBattleUi, clearPendingTapAction, coopPlayerId, isCoopActive],
   );
 
   // --- KEYBOARD SHORTCUTS IN BATTLE (1-6, Space, Q/E, Esc) ---
@@ -1299,6 +1522,13 @@ export default function App() {
       }
 
       const active = getActiveUnit(battle);
+      if (
+        isCoopActive &&
+        active?.controllerId &&
+        active.controllerId !== coopPlayerId
+      ) {
+        return;
+      }
       const canControlActive =
         !isCoopActive || !active?.controllerId || active.controllerId === coopPlayerId;
       if ((e.key === ' ' || e.code === 'Space') && !e.repeat) {
@@ -1466,6 +1696,13 @@ export default function App() {
       const battle = battleRef.current;
       if (!battle || battle.ended || battle.pendingBattleEnd) return;
       const active = getActiveUnit(battle);
+      if (
+        isCoopActive &&
+        active?.controllerId &&
+        active.controllerId !== coopPlayerId
+      ) {
+        return;
+      }
 
       const clickedUnit = battle.units.find(
         (u) =>
@@ -1509,7 +1746,7 @@ export default function App() {
       }
       bumpBattleUi();
     },
-    [bumpBattleUi, handleBattleFinished],
+    [bumpBattleUi, coopPlayerId, handleBattleFinished, isCoopActive],
   );
 
   const clearLongPressTimer = () => {
@@ -1793,6 +2030,65 @@ export default function App() {
     }
 
     const found = findVisibleEntityAtPointer(b, pos.x, pos.y, sub);
+
+    if (debugMode) {
+      clearPendingTapAction();
+      tapTrackerRef.current.entityKey = null;
+      if (found?.type === 'unit') {
+        setDebugMoveUnitId(found.unit.id);
+        b.inspectedUnitId = found.unit.id;
+        setDebugStatus(`Selected ${found.unit.name}. Click a destination.`);
+        bumpBattleUi();
+        return;
+      }
+      const debugUnit = b.units.find((unit) => unit.alive && unit.id === debugMoveUnitId);
+      if (debugUnit && sub) {
+        const resolved = resolveValidPlacementAnchor(
+          b.map,
+          sub.sx,
+          sub.sy,
+          sub.subXFloat,
+          sub.subYFloat,
+          debugUnit.sw,
+          debugUnit.sh,
+          (sx, sy) =>
+            isFootprintWalkable(
+              b.map,
+              sx,
+              sy,
+              debugUnit.sw,
+              debugUnit.sh,
+              b.units,
+              b.auxiliaries,
+              debugUnit.id,
+            ),
+        );
+        if (resolved) {
+          debugUnit.sx = resolved.sx;
+          debugUnit.sy = resolved.sy;
+          debugUnit.renderSx = resolved.sx;
+          debugUnit.renderSy = resolved.sy;
+          debugUnit.straightLineSteps = 0;
+          b.selectedDeployEntity = null;
+          b.selectedAction = 'move';
+          const active = getActiveUnit(b);
+          b.reachable =
+            b.phase === 'combat' && active
+              ? computeReachableSubs(active, b.map, b.units, b.auxiliaries)
+              : null;
+          recalculateBattleVisibility(b);
+          setDebugMoveUnitId(null);
+          setDebugStatus(`${debugUnit.name} moved.`);
+          bumpBattleUi();
+        } else {
+          setDebugStatus('That space is blocked. Choose another destination.');
+          gameAudio.playErrorBuzz();
+        }
+      } else if (!debugUnit) {
+        setDebugStatus('Click a character to select it.');
+      }
+      return;
+    }
 
     // During Delay Ally-Pick mode, clicking any eligible later friendly unit defers the active unit's turn!
     if (b.phase === 'combat' && b.delayPickerOpen) {
@@ -2292,6 +2588,7 @@ export default function App() {
       timeRef.current,
       true,
       weatherPoolRef.current,
+      isCoopActive ? {player1Id: coopHostId, player2Id: coopPlayers.find((id) => id !== coopHostId) ?? coopPlayerId} : undefined,
     );
   };
 
@@ -2535,7 +2832,7 @@ export default function App() {
                   color: GOTHIC_PALETTE.goldLight,
                   fontSize: '8px',
                 }}>
-                {campaign.guilders}G
+                {campaign.guilders} Guilders
               </span>
               <span
                 className="px-1.5 py-1 whitespace-nowrap"
@@ -2680,7 +2977,7 @@ export default function App() {
                   color: GOTHIC_PALETTE.goldLight,
                   fontSize: '8px',
                 }}>
-                {campaign.guilders}G
+                {campaign.guilders} Guilders
               </span>
               <span
                 className="px-1.5 py-1 whitespace-nowrap"
@@ -2878,6 +3175,14 @@ export default function App() {
             className="h-auto max-w-full max-h-full cursor-crosshair select-none touch-none"
           />
 
+          {debugMode && campaignScreen === 'BATTLE' && (
+            <div className="absolute top-2 left-2 z-40 pointer-events-none px-2 py-1 bg-fuchsia-950/90 border border-fuchsia-400/70 text-fuchsia-100 text-xs font-bold">
+              DEBUG MOVE: {debugMoveUnitId
+                ? `choose destination for ${battle?.units.find((unit) => unit.id === debugMoveUnitId)?.name ?? 'unit'}`
+                : 'click a character, then a destination'}
+            </div>
+          )}
+
           {waitingForPeerTurn && (
             <div className="absolute bottom-2 right-2 z-40 pointer-events-none">
               <div
@@ -2959,7 +3264,11 @@ export default function App() {
                           const frameSize = isCurrent ? 44 : 32;
                           const factionColor =
                             u.team === 'player'
-                              ? GOTHIC_PALETTE.playerTeal
+                              ? !isCoopActive
+                                ? GOTHIC_PALETTE.playerTeal
+                                : u.controllerId === coopHostId
+                                ? GOTHIC_PALETTE.greenBright
+                                : GOTHIC_PALETTE.manaLight
                               : GOTHIC_PALETTE.enemyCrimson;
                           return (
                             <React.Fragment key={uid}>
@@ -3799,7 +4108,17 @@ export default function App() {
                       {/* ELEMENT 5: END TURN BUTTON (Bottom Right) */}
                       {activeUnit && activeUnit.team === 'player' && (
                         <button
+                          disabled={
+                            isCoopActive &&
+                            Boolean(activeUnit.controllerId) &&
+                            activeUnit.controllerId !== coopPlayerId
+                          }
                           onClick={() => {
+                            if (
+                              isCoopActive &&
+                              activeUnit.controllerId &&
+                              activeUnit.controllerId !== coopPlayerId
+                            ) return;
                             clearPendingTapAction();
                             tapTrackerRef.current.entityKey = null;
                             gameAudio.playConfirmSelect();
@@ -3807,18 +4126,18 @@ export default function App() {
                             if (battle.ended) handleBattleFinished(battle);
                             bumpBattleUi();
                           }}
-                          className="relative order-2 min-[700px]:order-5 shrink-0 min-h-[54px] min-[700px]:min-h-[60px] w-[78px] min-[700px]:w-[96px] lg:w-[112px] px-1.5 py-2 flex flex-col items-center justify-center gap-1 cursor-pointer hover:brightness-110 active:translate-y-[1px]"
+                          className={`relative order-2 min-[700px]:order-5 shrink-0 min-h-[54px] min-[700px]:min-h-[60px] w-[78px] min-[700px]:w-[96px] lg:w-[112px] px-1.5 py-2 flex flex-col items-center justify-center gap-1 cursor-pointer hover:brightness-110 active:translate-y-[1px] ${activeUnit.ap <= 0 ? 'animate-pulse' : ''}`}
                           style={{
                             ...PIXEL_TEXT_STYLE,
                             ...gothicSlabStyle({
                               active: true,
-                              borderColor: GOTHIC_PALETTE.goldBright,
+                              borderColor: activeUnit.ap <= 0 ? '#35e878' : GOTHIC_PALETTE.goldBright,
                               outerColor: GOTHIC_PALETTE.outlineDark,
-                              innerBg: GOTHIC_PALETTE.stoneMid,
+                              innerBg: activeUnit.ap <= 0 ? '#174d30' : GOTHIC_PALETTE.stoneMid,
                               cracked: true,
                               borderPx: 2,
                             }),
-                            color: GOTHIC_PALETTE.bone,
+                            color: activeUnit.ap <= 0 ? '#aaffc3' : GOTHIC_PALETTE.bone,
                           }}>
                           {/* Gothic pointed arch top + corner spires + tiny corner skulls */}
                           <PointedArchCap
@@ -3959,6 +4278,8 @@ export default function App() {
           }}
           musicVolume={musicVolume}
           onMusicVolumeChange={(v) => setMusicVolume(v)}
+          textSize={textSize}
+          onTextSizeChange={setTextSize}
           musicMuted={musicMuted}
           onToggleMusicMute={() => setMusicMuted((m) => !m)}
           sfxVolume={sfxVolume}
@@ -4007,6 +4328,59 @@ export default function App() {
 
             {/* ALL secondary buttons in 2-col grid (<= 4 rows total) */}
             <div className="w-full grid grid-cols-2 gap-2 [@media(max-height:450px)]:gap-1.5">
+              <button
+                onClick={() => {
+                  if (isCoopActive && !isCoopHost) return;
+                  const nextEnabled = !debugMode;
+                  setDebugMode(nextEnabled);
+                  setDebugMoveUnitId(null);
+                  if (nextEnabled && battleRef.current) {
+                    battleRef.current.selectedDeployEntity = null;
+                  }
+                  setDebugStatus(
+                    nextEnabled
+                      ? 'Click a character, then a destination to move it freely.'
+                      : 'Debug mode disabled.',
+                  );
+                }}
+                disabled={isCoopActive && !isCoopHost}
+                aria-pressed={debugMode}
+                className={`min-h-[48px] px-3 py-2 rounded-lg border font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 ${
+                  debugMode
+                    ? 'bg-fuchsia-950/90 hover:bg-fuchsia-900 border-fuchsia-500/70 text-fuchsia-200'
+                    : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-100'
+                } disabled:opacity-40 disabled:cursor-not-allowed`}>
+                <Shield size={16} />
+                {isCoopActive && !isCoopHost ? 'Debug Mode: Host Only' : `Debug Mode: ${debugMode ? 'On' : 'Off'}`}
+              </button>
+              <button
+                onClick={debugSkipDeployment}
+                disabled={!debugMode || (isCoopActive && !isCoopHost) || !battle || battle.phase !== 'deployment' || battle.ended}
+                className="min-h-[48px] px-3 py-2 rounded-lg bg-fuchsia-950/90 hover:bg-fuchsia-900 border border-fuchsia-500/60 text-fuchsia-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
+                Advance Past Deployment
+              </button>
+              <button
+                onClick={debugAutoWin}
+                disabled={!debugMode || (isCoopActive && !isCoopHost) || !battle || battle.ended || campaignScreen !== 'BATTLE'}
+                className="min-h-[48px] px-3 py-2 rounded-lg bg-fuchsia-950/90 hover:bg-fuchsia-900 border border-fuchsia-500/60 text-fuchsia-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
+                Auto-Win Battle
+              </button>
+              {isCoopActive && (
+                <>
+                  <button
+                    onClick={saveCooperativeSession}
+                    className="min-h-[48px] px-3 py-2 rounded-lg bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/60 text-emerald-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5">
+                    <Save size={16} />
+                    Save Multiplayer
+                  </button>
+                  <button
+                    onClick={loadCooperativeSession}
+                    className="min-h-[48px] px-3 py-2 rounded-lg bg-sky-950/90 hover:bg-sky-900 border border-sky-500/60 text-sky-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5">
+                    <FolderOpen size={16} />
+                    Load Multiplayer
+                  </button>
+                </>
+              )}
               <button
                 onClick={() => {
                   const nextMuted = gameAudio.toggleMute();
@@ -4075,6 +4449,16 @@ export default function App() {
                 Quit to Menu
               </button>
             </div>
+            {isCoopActive && coopSaveStatus && (
+              <div className="w-full text-center text-xs text-slate-300" role="status">
+                {coopSaveStatus}
+              </div>
+            )}
+            {debugStatus && (
+              <div className="w-full text-center text-xs text-fuchsia-200" role="status">
+                {debugStatus}
+              </div>
+            )}
           </div>
         </MenuOverlay>
       )}
